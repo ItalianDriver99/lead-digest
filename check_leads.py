@@ -65,15 +65,20 @@ def get_today_leads(rows: list[list[str]]) -> list[list[str]]:
     return leads
 
 
+def esc(text: str) -> str:
+    """Escape HTML special characters for Telegram HTML parse mode."""
+    return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+
 def format_lead(row: list[str]) -> str:
     def col(i: int) -> str:
         return row[i].strip() if len(row) > i else ""
 
-    parts = [p for p in [col(COL_NAME), col(COL_COUNTRY), col(COL_TYPE), col(COL_ACQUIRED)] if p]
+    parts = [esc(p) for p in [col(COL_NAME), col(COL_COUNTRY), col(COL_TYPE), col(COL_ACQUIRED)] if p]
     line = " | ".join(parts)
     status = col(COL_STATUS)
     if status:
-        line += f"\n  _{status}_"
+        line += f"\n  <i>{esc(status)}</i>"
     return line
 
 
@@ -81,7 +86,7 @@ def send_telegram(text: str) -> None:
     url = f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage"
     r = requests.post(
         url,
-        json={"chat_id": CHAT_ID, "text": text, "parse_mode": "Markdown"},
+        json={"chat_id": CHAT_ID, "text": text, "parse_mode": "HTML"},
         timeout=30,
     )
     r.raise_for_status()
@@ -117,27 +122,27 @@ def main() -> None:
 
     if since_date:
         since_str = since_date.strftime("%d/%m/%Y")
-        header = f"*Lead Report — {since_str} to {today_str}*\n"
+        header = f"<b>Lead Report — {since_str} to {today_str}</b>\n"
     else:
-        header = f"*Daily Lead Report — {today_str}*\n"
+        header = f"<b>Daily Lead Report — {today_str}</b>\n"
 
     lines = [header]
 
     for sheet, leads in results.items():
         count = len(leads)
         noun = "lead" if count == 1 else "leads"
-        lines.append(f"*{sheet}* ({count} new {noun})")
+        lines.append(f"<b>{esc(sheet)}</b> ({count} new {noun})")
         if leads:
             for lead in leads:
                 date_col = lead[COL_DATE].strip() if lead else ""
-                prefix = f"[{date_col}] " if since_date and date_col else ""
+                prefix = f"[{esc(date_col)}] " if since_date and date_col else ""
                 lines.append(f"• {prefix}{format_lead(lead)}")
         else:
             lines.append("  No new leads.")
         lines.append("")
 
     noun = "lead" if total == 1 else "leads"
-    lines.append(f"*Total: {total} new {noun}*")
+    lines.append(f"<b>Total: {total} new {noun}</b>")
 
     send_telegram("\n".join(lines))
     print(f"Done. {total} leads found.")
