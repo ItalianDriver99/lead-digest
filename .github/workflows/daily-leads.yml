@@ -4,6 +4,11 @@ on:
   schedule:
     - cron: '30 17 * * *'  # 17:30 UTC = 19:30 CEST (Italy, summer time)
   workflow_dispatch:        # allows manual trigger from GitHub Actions tab
+    inputs:
+      since_date:
+        description: 'Fetch all leads since this date (DD/MM/YYYY). Leave empty for today only.'
+        required: false
+        default: ''
 
 jobs:
   send-digest:
@@ -23,3 +28,4 @@ jobs:
         env:
           BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
           CHAT_ID: ${{ secrets.CHAT_ID }}
+          SINCE_DATE: ${{ inputs.since_date }}

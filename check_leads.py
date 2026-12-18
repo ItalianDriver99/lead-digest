@@ -1,7 +1,8 @@
 import csv
 import io
 import os
-from datetime import date
+import sys
+from datetime import date, datetime
 from urllib.parse import quote
 
 import requests
@@ -29,6 +30,30 @@ def fetch_sheet(sheet_name: str) -> list[list[str]]:
     r = requests.get(url, timeout=30)
     r.raise_for_status()
     return list(csv.reader(io.StringIO(r.text)))
+
+
+def parse_row_date(row: list[str]) -> date | None:
+    """Parse a row's date cell (DD/MM or DD/MM/YYYY) into a date object."""
+    raw = row[COL_DATE].strip() if row else ""
+    for fmt in ("%d/%m/%Y", "%d/%m"):
+        try:
+            d = datetime.strptime(raw, fmt)
+            if fmt == "%d/%m":
+                d = d.replace(year=date.today().year)
+            return d.date()
+        except ValueError:
+            continue
+    return None
+
+
+def get_leads_since(rows: list[list[str]], since: date) -> list[list[str]]:
+    today = date.today()
+    leads = []
+    for row in rows[1:]:  # skip header
+        d = parse_row_date(row)
+        if d is not None and since <= d <= today:
+            leads.append(row)
+    return leads
 
 
 def get_today_leads(rows: list[list[str]]) -> list[list[str]]:
@@ -63,17 +88,40 @@ def send_telegram(text: str) -> None:
 
 
 def main() -> None:
+    # Optional: SINCE_DATE env var or --since CLI arg (format: DD/MM/YYYY)
+    since_date: date | None = None
+    since_raw = os.environ.get("SINCE_DATE", "")
+    if not since_raw and "--since" in sys.argv:
+        idx = sys.argv.index("--since")
+        if idx + 1 < len(sys.argv):
+            since_raw = sys.argv[idx + 1]
+    if since_raw:
+        try:
+            since_date = datetime.strptime(since_raw.strip(), "%d/%m/%Y").date()
+        except ValueError:
+            print(f"Invalid SINCE_DATE format '{since_raw}'. Expected DD/MM/YYYY.")
+            sys.exit(1)
+
     today_str = date.today().strftime("%d/%m/%Y")
     results: dict[str, list[list[str]]] = {}
     total = 0
 
     for sheet in SHEETS:
         rows = fetch_sheet(sheet)
-        leads = get_today_leads(rows)
+        if since_date:
+            leads = get_leads_since(rows, since_date)
+        else:
+            leads = get_today_leads(rows)
         results[sheet] = leads
         total += len(leads)
 
-    lines = [f"*Daily Lead Report — {today_str}*\n"]
+    if since_date:
+        since_str = since_date.strftime("%d/%m/%Y")
+        header = f"*Lead Report — {since_str} to {today_str}*\n"
+    else:
+        header = f"*Daily Lead Report — {today_str}*\n"
+
+    lines = [header]
 
     for sheet, leads in results.items():
         count = len(leads)
@@ -81,16 +129,18 @@ def main() -> None:
         lines.append(f"*{sheet}* ({count} new {noun})")
         if leads:
             for lead in leads:
-                lines.append(f"• {format_lead(lead)}")
+                date_col = lead[COL_DATE].strip() if lead else ""
+                prefix = f"[{date_col}] " if since_date and date_col else ""
+                lines.append(f"• {prefix}{format_lead(lead)}")
         else:
-            lines.append("  No new leads today.")
+            lines.append("  No new leads.")
         lines.append("")
 
     noun = "lead" if total == 1 else "leads"
-    lines.append(f"*Total: {total} new {noun} today*")
+    lines.append(f"*Total: {total} new {noun}*")
 
     send_telegram("\n".join(lines))
-    print(f"Done. {total} leads found today.")
+    print(f"Done. {total} leads found.")
 
 
 if __name__ == "__main__":
