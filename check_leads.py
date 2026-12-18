@@ -82,14 +82,22 @@ def format_lead(row: list[str]) -> str:
     return line
 
 
+MAX_TG_LENGTH = 4096
+
+
 def send_telegram(text: str) -> None:
     url = f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage"
-    r = requests.post(
-        url,
-        json={"chat_id": CHAT_ID, "text": text, "parse_mode": "HTML"},
-        timeout=30,
-    )
-    r.raise_for_status()
+    # Split into chunks if message exceeds Telegram's limit
+    chunks = [text[i:i + MAX_TG_LENGTH] for i in range(0, len(text), MAX_TG_LENGTH)]
+    for chunk in chunks:
+        r = requests.post(
+            url,
+            json={"chat_id": CHAT_ID, "text": chunk, "parse_mode": "HTML"},
+            timeout=30,
+        )
+        if not r.ok:
+            print(f"Telegram error {r.status_code}: {r.text}")
+        r.raise_for_status()
 
 
 def main() -> None:
